@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""
+Calculadora de Paletização
+===========================
+Calcula o arranjo de caixas em um palete que maximiza a quantidade por
+camada (misturando duas orientações da caixa, tipo "cachimbo"/tijolo),
+quantas camadas cabem na altura disponível, e quantos paletes são
+necessários para uma quantidade total de caixas.
+
+Como usar:
+    python calculadora_paletizacao.py
+(responda as perguntas, ou pressione Enter para usar os valores padrão)
+
+Você também pode chamar as funções diretamente no seu próprio script,
+sem usar o modo interativo — veja a função `main()` no final do arquivo.
+"""
+
+from math import floor, ceil
+from dataclasses import dataclass
+
+
+# ---------------------------------------------------------------------
+# 1. Cálculo do melhor arranjo por camada
+# ---------------------------------------------------------------------
+
+@dataclass
+class ArranjoCamada:
+    total_caixas: int
+    pallet_L: float
+    pallet_W: float
+    dim_linha_a: float      # dimensão da caixa ao longo do eixo L, no tipo de fileira A
+    dim_linha_b: float      # dimensão da caixa ao longo do eixo W, no tipo de fileira A
+    n_fileiras_a: int
+    caixas_por_fileira_a: int
+    n_fileiras_b: int
+    caixas_por_fileira_b: int
+    area_usada_pct: float
+
+
+def melhor_arranjo_camada(pallet_comp, pallet_larg, caixa_dim1, caixa_dim2):
+    """
+    Encontra o melhor arranjo (por 'fileiras mistas') de uma caixa retangular
+    de base caixa_dim1 x caixa_dim2 dentro de um palete pallet_comp x pallet_larg.
+
+    A ideia: em vez de usar só uma orientação para todas as caixas (o jeito
+    "óbvio", que costuma desperdiçar borda), o programa testa combinar
+    fileiras em duas orientações diferentes (uma "deitada", outra "girada
+    90°") para preencher melhor o espaço que sobraria.
+
+    Retorna um objeto ArranjoCamada com o melhor resultado encontrado.
+    """
+    melhor = None
+
+    # Testa os dois eixos do palete como "direção das fileiras"
+    for L, W in [(pallet_comp, pallet_larg), (pallet_larg, pallet_comp)]:
+        # Testa as duas orientações da caixa como base do cálculo
+        for d1, d2 in [(caixa_dim1, caixa_dim2), (caixa_dim2, caixa_dim1)]:
+
+            caixas_por_fileira_a = floor(L / d1)  # fileira tipo A: d1 ao longo de L
+            caixas_por_fileira_b = floor(L / d2)  # fileira tipo B: d2 ao longo de L
+
+            if caixas_por_fileira_a == 0 and caixas_por_fileira_b == 0:
+                continue
+
+            max_fileiras_b = floor(W / d1) if d1 > 0 else 0
+
+            # Testa quantas fileiras do tipo B usar (0 até o máximo que cabe),
+            # e preenche o resto da largura com fileiras do tipo A
+            for n_b in range(0, max_fileiras_b + 1):
+                largura_restante = W - n_b * d1
+                n_a = floor(largura_restante / d2) if d2 > 0 else 0
+
+                total = n_a * caixas_por_fileira_a + n_b * caixas_por_fileira_b
+
+                if melhor is None or total > melhor.total_caixas:
+                    area_caixa = caixa_dim1 * caixa_dim2
+                    area_pallet = pallet_comp * pallet_larg
+                    melhor = ArranjoCamada(
+                        total_caixas=total,
+                        pallet_L=L,
+                        pallet_W=W,
+                        dim_linha_a=d1,
+                        dim_linha_b=d2,
+                        n_fileiras_a=n_a,
+                        caixas_por_fileira_a=caixas_por_fileira_a,
+                        n_fileiras_b=n_b,
+                        caixas_por_fileira_b=caixas_por_fileira_b,
+                        area_usada_pct=100 * (total * area_caixa) / area_pallet,
+                    )
+
+    return melhor
+
+
+# ---------------------------------------------------------------------
+# 2. Cálculo de camadas, caixas por palete e paletes necessários
+# ---------------------------------------------------------------------
+
+@dataclass
+class ResultadoPaletizacao:
+    arranjo: ArranjoCamada
+    caixas_por_camada: int
+    camadas_por_pallet: int
+    caixas_por_pallet: int
+    quantidade_total: int
+    paletes_necessarios: int
+    caixas_ultimo_pallet: int
+    altura_total_pilha: float
+
+
+def calcular_paletizacao(pallet_comp, pallet_larg, caixa_base_dim1, caixa_base_dim2,
+                          caixa_altura, quantidade_total, max_camadas=None,
+                          altura_max_disponivel=None):
+    """
+    Faz o cálculo completo:
+      - melhor arranjo por camada
+      - quantas camadas cabem (por altura máxima OU número máximo de camadas)
+      - quantos paletes são necessários para a quantidade total de caixas
+
+    Informe max_camadas OU altura_max_disponivel (não precisa dos dois).
+    """
+    arranjo = melhor_arranjo_camada(pallet_comp, pallet_larg, caixa_base_dim1, caixa_base_dim2)
+    caixas_por_camada = arranjo.total_caixas
+
+    if max_camadas is not None:
+        camadas = max_camadas
+    elif altura_max_disponivel is not None:
+        camadas = floor(altura_max_disponivel / caixa_altura)
+    else:
+        raise ValueError("Informe max_camadas ou altura_max_disponivel")
+
+    camadas = max(camadas, 0)
+    caixas_por_pallet = caixas_por_camada * camadas
+
+    if caixas_por_pallet == 0:
+        paletes = 0
+        caixas_ultimo = 0
+    else:
+        paletes = ceil(quantidade_total / caixas_por_pallet)
+        resto = quantidade_total % caixas_por_pallet
+        caixas_ultimo = resto if resto != 0 else caixas_por_pallet
+
+    return ResultadoPaletizacao(
+        arranjo=arranjo,
+        caixas_por_camada=caixas_por_camada,
+        camadas_por_pallet=camadas,
+        caixas_por_pallet=caixas_por_pallet,
+        quantidade_total=quantidade_total,
+        paletes_necessarios=paletes,
+        caixas_ultimo_pallet=caixas_ultimo,
+        altura_total_pilha=camadas * caixa_altura,
+    )
+
+
+# ---------------------------------------------------------------------
+# 3. Visualização em texto (top view da camada)
+# ---------------------------------------------------------------------
+
+def desenhar_camada(arranjo: ArranjoCamada, escala_col=6):
+    """Imprime um esquema simples (ASCII) da camada vista de cima."""
+    linhas_txt = []
+    contador = 1
+
+    for _ in range(arranjo.n_fileiras_a):
+        celula = f"[{arranjo.dim_linha_a:g}x{arranjo.dim_linha_b:g}]"
+        linhas_txt.append(" ".join([celula] * arranjo.caixas_por_fileira_a))
+
+    for _ in range(arranjo.n_fileiras_b):
+        celula = f"[{arranjo.dim_linha_b:g}x{arranjo.dim_linha_a:g}]"
+        linhas_txt.append(" ".join([celula] * arranjo.caixas_por_fileira_b))
+
+    print("\nEsquema da camada (vista de cima, cada bloco = 1 caixa):")
+    for linha in linhas_txt:
+        print("  " + linha)
+
+
+# ---------------------------------------------------------------------
+# 4. Relatório
+# ---------------------------------------------------------------------
+
+def imprimir_relatorio(res: ResultadoPaletizacao):
+    a = res.arranjo
+    print("\n" + "=" * 60)
+    print("RESULTADO DA PALETIZAÇÃO")
+    print("=" * 60)
+    print(f"Melhor arranjo por camada: {a.total_caixas} caixas")
+    print(f"  - {a.n_fileiras_a} fileira(s) de {a.caixas_por_fileira_a} caixa(s) "
+          f"({a.dim_linha_a:g} x {a.dim_linha_b:g} cm)")
+    print(f"  - {a.n_fileiras_b} fileira(s) de {a.caixas_por_fileira_b} caixa(s) "
+          f"({a.dim_linha_b:g} x {a.dim_linha_a:g} cm)")
+    print(f"  - Aproveitamento da área do palete: {a.area_usada_pct:.1f}%")
+
+    desenhar_camada(a)
+
+    print(f"\nCamadas por palete: {res.camadas_por_pallet}")
+    print(f"Altura total da pilha: {res.altura_total_pilha:g} cm")
+    print(f"Caixas por palete: {res.caixas_por_pallet}")
+    print(f"\nQuantidade total a armazenar: {res.quantidade_total} caixas")
+    print(f"Paletes necessários: {res.paletes_necessarios}")
+    if res.paletes_necessarios > 0:
+        print(f"  - {res.paletes_necessarios - 1} palete(s) completo(s) "
+              f"com {res.caixas_por_pallet} caixas")
+        print(f"  - 1 palete final com {res.caixas_ultimo_pallet} caixas")
+    print("=" * 60)
+
+
+# ---------------------------------------------------------------------
+# 5. Modo interativo
+# ---------------------------------------------------------------------
+
+def perguntar(msg, padrao):
+    resp = input(f"{msg} [padrão: {padrao}]: ").strip()
+    return float(resp) if resp else padrao
+
+
+def main():
+    print("Calculadora de Paletização — informe os dados (Enter = valor padrão)\n")
+
+    pallet_comp = perguntar("Comprimento do palete (cm)", 120)
+    pallet_larg = perguntar("Largura do palete (cm)", 120)
+
+    print("\nDimensões da caixa (a altura NÃO é rotacionada — é sempre vertical):")
+    caixa_altura = perguntar("Altura da caixa (cm)", 36)
+    caixa_dim1 = perguntar("Dimensão 1 da base da caixa (cm)", 37)
+    caixa_dim2 = perguntar("Dimensão 2 da base da caixa (cm)", 25)
+
+    print("\nAltura disponível para empilhar:")
+    print("  1 - Informar número máximo de camadas")
+    print("  2 - Informar altura máxima disponível (cm)")
+    modo = input("Escolha [padrão: 1]: ").strip() or "1"
+
+    max_camadas = None
+    altura_max = None
+    if modo == "2":
+        altura_max = perguntar("Altura máxima disponível (cm)", 252)
+    else:
+        max_camadas = int(perguntar("Número máximo de camadas", 7))
+
+    quantidade_total = int(perguntar("\nQuantidade total de caixas a armazenar", 350))
+
+    resultado = calcular_paletizacao(
+        pallet_comp=pallet_comp,
+        pallet_larg=pallet_larg,
+        caixa_base_dim1=caixa_dim1,
+        caixa_base_dim2=caixa_dim2,
+        caixa_altura=caixa_altura,
+        quantidade_total=quantidade_total,
+        max_camadas=max_camadas,
+        altura_max_disponivel=altura_max,
+    )
+
+    imprimir_relatorio(resultado)
+
+
+if __name__ == "__main__":
+    main()
