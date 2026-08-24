@@ -9,7 +9,7 @@ Uma aplicação web moderna, interativa e visual em 3D para otimização, cálcu
 ---
 
 ## 🌐 Link da Aplicação Online
-> 🔗 **[Acessar a Calculadora de Paletização 3D](LINK_DO_SITE_AQUI)** *(Link será adicionado em breve)*
+> 🔗 **[Acessar a Calculadora de Paletização 3D](https://calculadora-de-pallets.vercel.app/)** 
 
 ---
 
